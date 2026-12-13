@@ -576,8 +576,8 @@ function renderCTs() {
 
 function renderAll() {
   if (!state) return;
+  selectedDay = JS_DAY_TO_NAME[new Date().getDay()];
   renderSummary();
-  renderDayTabs();
   renderRoutine();
   renderSubjects();
   renderTasks();
