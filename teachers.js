@@ -132,7 +132,7 @@ function renderFaculty() {
   grid.innerHTML = filtered
     .map((t) => {
       const avatarHtml = t.photoUrl
-        ? `<img src="${escapeHtml(t.photoUrl)}" alt="${escapeHtml(t.name)}" onerror="this.remove();" />`
+        ? `<img src="${escapeHtml(t.photoUrl)}" alt="${escapeHtml(t.name)}" referrerpolicy="no-referrer" onerror="this.remove();" />`
         : escapeHtml(getInitials(t.name));
 
       const courseHtml = t.courses
