@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -567,7 +568,7 @@ def apply_push_payload(data, replace_all=False):
             "INSERT OR REPLACE INTO metrics (key, value) VALUES (?, ?)",
             ("lastSyncMillis", str(now_ms)),
         )
-    auto_fill_missing_faculty()
+    threading.Thread(target=auto_fill_missing_faculty, daemon=True).start()
     return now_ms
 
 
@@ -664,7 +665,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
         if path == "/sync/push":
             if not self._is_authorized():
                 return self._send_json(401, {"ok": False, "error": "Invalid or missing API token"})
-            synced_at = apply_push_payload(body, replace_all=False)
+            synced_at = apply_push_payload(body, replace_all=True)
             return self._send_json(200, {"ok": True, "syncedAtMillis": synced_at})
 
         # Local Web UI Mutations
