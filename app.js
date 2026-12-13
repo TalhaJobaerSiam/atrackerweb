@@ -58,15 +58,19 @@ function formatShortDate(d) {
 }
 
 function getCurrentActiveWeek(semCfg) {
+  if (semCfg?.runningWeek) return Math.min(14, Math.max(1, Number(semCfg.runningWeek)));
+  if (semCfg?.currentWeek) return Math.min(14, Math.max(1, Number(semCfg.currentWeek)));
   const semStart = parseLocalDate(semCfg?.semesterStartDate);
   if (!semStart) return 1;
+  const satOffset = DAYS.indexOf(JS_DAY_TO_NAME[semStart.getDay()]);
+  const week1Sat = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() - satOffset);
   const today = new Date();
   const midStart = parseLocalDate(semCfg?.midBreakStartDate);
-  const rawElapsed = daysBetween(semStart, today);
+  const rawElapsed = daysBetween(week1Sat, today);
   if (rawElapsed < 0) return 1;
 
   if (midStart && isInMidBreak(today, semCfg)) {
-    const preBreakDays = Math.max(0, daysBetween(semStart, midStart));
+    const preBreakDays = Math.max(0, daysBetween(week1Sat, midStart));
     return Math.min(14, Math.max(1, Math.floor(preBreakDays / 7)));
   }
 
@@ -84,8 +88,10 @@ function getWeekStartDate(weekNum, semCfg) {
     const todayIdx = DAYS.indexOf(JS_DAY_TO_NAME[today.getDay()]);
     return new Date(today.getFullYear(), today.getMonth(), today.getDate() - todayIdx);
   }
+  const satOffset = DAYS.indexOf(JS_DAY_TO_NAME[semStart.getDay()]);
+  const week1Sat = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() - satOffset);
   const offsetDays = (weekNum - 1) * 7;
-  let start = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() + offsetDays);
+  let start = new Date(week1Sat.getFullYear(), week1Sat.getMonth(), week1Sat.getDate() + offsetDays);
   const midStart = parseLocalDate(semCfg?.midBreakStartDate);
   if (midStart && daysBetween(midStart, start) >= 0) {
     start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);

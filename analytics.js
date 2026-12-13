@@ -24,10 +24,14 @@ function daysBetween(a, b) {
   return Math.round((db - da) / msPerDay);
 }
 
+const DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+
 function getActiveWeekNumber(dateObj, semCfg) {
   const semStart = parseLocalDate(semCfg?.semesterStartDate);
   if (!semStart) return 1;
-  const rawElapsed = daysBetween(semStart, dateObj);
+  const satOffset = DAYS.indexOf(JS_DAY_TO_NAME[semStart.getDay()]);
+  const week1Sat = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() - satOffset);
+  const rawElapsed = daysBetween(week1Sat, dateObj);
   if (rawElapsed < 0) return 1;
   const midStart = parseLocalDate(semCfg?.midBreakStartDate);
   let activeElapsed = rawElapsed;

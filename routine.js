@@ -64,14 +64,18 @@ function isInMidBreak(dateObj, semCfg) {
 }
 
 function getCurrentActiveWeek(semCfg) {
+  if (semCfg?.runningWeek) return Math.min(14, Math.max(1, Number(semCfg.runningWeek)));
+  if (semCfg?.currentWeek) return Math.min(14, Math.max(1, Number(semCfg.currentWeek)));
   const semStart = parseLocalDate(semCfg?.semesterStartDate);
   if (!semStart) return 1;
+  const satOffset = DAYS.indexOf(JS_DAY_TO_NAME[semStart.getDay()]);
+  const week1Sat = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() - satOffset);
   const today = new Date();
   const midStart = parseLocalDate(semCfg?.midBreakStartDate);
-  const rawElapsed = daysBetween(semStart, today);
+  const rawElapsed = daysBetween(week1Sat, today);
   if (rawElapsed < 0) return 1;
   if (midStart && isInMidBreak(today, semCfg)) {
-    const preBreakDays = Math.max(0, daysBetween(semStart, midStart));
+    const preBreakDays = Math.max(0, daysBetween(week1Sat, midStart));
     return Math.min(14, Math.max(1, Math.floor(preBreakDays / 7)));
   }
   let activeElapsed = rawElapsed;
@@ -88,7 +92,9 @@ function getWeekStartDate(weekNum, semCfg) {
     const todayIdx = DAYS.indexOf(JS_DAY_TO_NAME[today.getDay()]);
     return new Date(today.getFullYear(), today.getMonth(), today.getDate() - todayIdx);
   }
-  let start = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() + (weekNum - 1) * 7);
+  const satOffset = DAYS.indexOf(JS_DAY_TO_NAME[semStart.getDay()]);
+  const week1Sat = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() - satOffset);
+  let start = new Date(week1Sat.getFullYear(), week1Sat.getMonth(), week1Sat.getDate() + (weekNum - 1) * 7);
   const midStart = parseLocalDate(semCfg?.midBreakStartDate);
   if (midStart && daysBetween(midStart, start) >= 0) {
     start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
@@ -172,6 +178,47 @@ function getRoutineForDay(dayName, dateObj) {
         timeLabel: meta.label,
         startMinutes: meta.startMinutes,
         isSessional: true,
+      });
+    }
+  }
+
+  items.sort((a, b) => a.startMinutes - b.startMinutes);
+  return items;
+}
+
+function findSlotMeta(periodOrBlock, isSessional) {
+  const dict = isSessional ? LAB_BLOCKS : THEORY_SLOTS;
+  for (const key of Object.keys(dict)) {
+    if (dict[key].name.toLowerCase() === String(periodOrBlock || "").toLowerCase()) {
+      return dict[key];
+    }
+  }
+  return { name: periodOrBlock || "Extra", label: "Logged Slot", startMinutes: 9999 };
+}
+
+function getRoutineWithLoggedExtras(dayName, dateObj) {
+  const items = getRoutineForDay(dayName, dateObj);
+  const dateStr = formatDate(dateObj);
+  const logs = (state.attendanceLogs || []).filter((l) => l.date === dateStr);
+
+  for (const log of logs) {
+    const exists = items.some(
+      (i) => i.subjectCode === log.subjectCode && i.periodOrBlock === log.periodOrBlock
+    );
+    if (!exists) {
+      const course = (state.courses || []).find((c) => c.code === log.subjectCode);
+      const sess = (state.sessionals || []).find((s) => s.code === log.subjectCode);
+      const src = course || sess || {};
+      const meta = findSlotMeta(log.periodOrBlock, Boolean(log.isSessional));
+      items.push({
+        subjectCode: log.subjectCode,
+        title: src.title || log.subjectCode,
+        teacher: [src.teacher1, src.teacher2].filter(Boolean).join(" / "),
+        periodOrBlock: log.periodOrBlock,
+        timeLabel: meta.label,
+        startMinutes: meta.startMinutes,
+        isSessional: Boolean(log.isSessional),
+        isExtraLog: true,
       });
     }
   }
@@ -271,7 +318,7 @@ function renderAll() {
 
   const dateObj = getDateForWeekAndDay(selectedWeek, selectedDay, state.semesterConfig);
   const dateStr = formatDate(dateObj);
-  const routine = getRoutineForDay(selectedDay, dateObj);
+  const routine = getRoutineWithLoggedExtras(selectedDay, dateObj);
   const logs = state.attendanceLogs || [];
 
   let present = 0;
@@ -316,11 +363,11 @@ function renderAll() {
 
   // Vertical Time-Rail
   const timeline = document.getElementById("timeline-list");
-  if (HOLIDAY_DAYS.has(selectedDay)) {
+  if (routine.length === 0 && HOLIDAY_DAYS.has(selectedDay)) {
     timeline.innerHTML = `<div class="empty-state">${escapeHtml(selectedDay)} is a weekly holiday (Thu–Fri). Enjoy your day off!</div>`;
     return;
   }
-  if (isInMidBreak(dateObj, state.semesterConfig)) {
+  if (routine.length === 0 && isInMidBreak(dateObj, state.semesterConfig)) {
     timeline.innerHTML = `<div class="empty-state">Mid-Break week — no classes scheduled.</div>`;
     return;
   }
