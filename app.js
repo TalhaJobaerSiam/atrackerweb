@@ -650,6 +650,16 @@ function initControls() {
     }
   });
 
+  document.getElementById("clear-all-btn").addEventListener("click", async () => {
+    if (!confirm("Delete all courses, labs, attendance logs, tasks, CTs, and faculty profiles?")) return;
+    const res = await fetch("/api/clear", { method: "POST", body: "{}" });
+    state = await res.json();
+    const clean = { ...state };
+    delete clean._meta;
+    jsonEditor.value = JSON.stringify(clean, null, 2);
+    renderAll();
+  });
+
   document.getElementById("reset-demo-btn").addEventListener("click", async () => {
     const res = await fetch("/api/reset-demo", { method: "POST", body: "{}" });
     state = await res.json();

@@ -128,10 +128,12 @@ def init_db():
             """
         )
 
-        # Seed realistic ATRACKER demo data only if courses & metrics are empty
+        # Seed realistic ATRACKER demo data only on very first run
+        init_row = conn.execute("SELECT value FROM metrics WHERE key = 'initialized'").fetchone()
         count = conn.execute("SELECT COUNT(*) FROM courses").fetchone()[0]
-        if count == 0:
+        if not init_row and count == 0:
             seed_demo_data(conn)
+            conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
 
 
 def seed_demo_data(conn):
@@ -769,6 +771,22 @@ class AtrackerHandler(BaseHTTPRequestHandler):
 
         if path == "/api/import":
             apply_push_payload(body, replace_all=bool(body.get("_replaceAll", False)))
+            return self._send_json(200, export_payload(include_meta=True))
+
+        if path == "/api/clear":
+            with get_db() as conn:
+                conn.executescript(
+                    """
+                    DELETE FROM courses;
+                    DELETE FROM sessionals;
+                    DELETE FROM attendance_logs;
+                    DELETE FROM academic_tasks;
+                    DELETE FROM ct_routine;
+                    DELETE FROM faculty_profiles;
+                    """
+                )
+                conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
+                conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('lastSyncMillis', '0')")
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/reset-demo":
