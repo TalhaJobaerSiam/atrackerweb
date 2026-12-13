@@ -103,6 +103,14 @@ def init_db():
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS faculty_profiles (
+                name TEXT PRIMARY KEY,
+                photoUrl TEXT DEFAULT '',
+                profileUrl TEXT DEFAULT '',
+                designation TEXT DEFAULT '',
+                email TEXT DEFAULT ''
+            );
             """
         )
 
@@ -293,6 +301,14 @@ def export_payload(include_meta=True):
         "ctRoutine": ct_routine,
     }
     if include_meta:
+        with get_db() as conn:
+            faculty_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT name, photoUrl, profileUrl, designation, email FROM faculty_profiles ORDER BY name"
+                ).fetchall()
+            ]
+        payload["facultyProfiles"] = faculty_rows
         payload["_meta"] = {
             "lastSyncMillis": last_sync,
             "apiToken": CONFIG["apiToken"],
@@ -592,6 +608,26 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                         body.get("classPeriod", ""),
                         body.get("syllabus", ""),
                         1 if body.get("isCompleted") else 0,
+                    ),
+                )
+            return self._send_json(200, export_payload(include_meta=True))
+
+        if path == "/api/faculty":
+            name = str(body.get("name", "")).strip()
+            if not name:
+                return self._send_json(400, {"ok": False, "error": "Teacher name is required"})
+            with get_db() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO faculty_profiles (name, photoUrl, profileUrl, designation, email)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        name,
+                        str(body.get("photoUrl", "")).strip(),
+                        str(body.get("profileUrl", "")).strip(),
+                        str(body.get("designation", "")).strip(),
+                        str(body.get("email", "")).strip(),
                     ),
                 )
             return self._send_json(200, export_payload(include_meta=True))
