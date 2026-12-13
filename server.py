@@ -129,12 +129,7 @@ def init_db():
             """
         )
 
-        # Seed realistic ATRACKER demo data only on very first run
-        init_row = conn.execute("SELECT value FROM metrics WHERE key = 'initialized'").fetchone()
-        count = conn.execute("SELECT COUNT(*) FROM courses").fetchone()[0]
-        if not init_row and count == 0:
-            seed_demo_data(conn)
-            conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
+        conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
 
 
 def seed_demo_data(conn):
