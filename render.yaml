@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: atracker-web
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python server.py
+    envVars:
+      - key: ATRACKER_API_TOKEN
+        generateValue: true

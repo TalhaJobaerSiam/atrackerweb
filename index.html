@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATRACKER Web — Academic Sync Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">AT</div>
+        <div>
+          <h1>ATRACKER Web</h1>
+          <p id="semester-status-line" class="subtitle">Loading semester status...</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="sync-status-pill" class="badge badge-neutral">Local SQLite</span>
+        <button id="sync-modal-btn" class="btn btn-secondary" type="button">
+          API &amp; Sync
+        </button>
+        <button id="theme-toggle-btn" class="btn btn-icon" type="button" aria-label="Toggle theme" title="Toggle light/dark theme">
+          ☀
+        </button>
+      </div>
+    </header>
+
+    <!-- Summary Stats -->
+    <section class="stats-grid" aria-label="Overall summary">
+      <article class="stat-card">
+        <span class="stat-label">Overall Attendance</span>
+        <div class="stat-value-row">
+          <strong id="overall-attendance-pct">0%</strong>
+          <span id="overall-status-badge" class="badge badge-neutral">--</span>
+        </div>
+        <p id="overall-classes-sub" class="stat-sub">0 / 0 active classes</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Selected Day Routine</span>
+        <div class="stat-value-row">
+          <strong id="today-summary-count">0 / 0</strong>
+          <span id="today-day-badge" class="badge badge-info">Today</span>
+        </div>
+        <p id="today-next-sub" class="stat-sub">--</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Academic Tasks</span>
+        <div class="stat-value-row">
+          <strong id="tasks-pct">0%</strong>
+          <span id="tasks-pending-badge" class="badge badge-neutral">0 pending</span>
+        </div>
+        <p id="tasks-sub" class="stat-sub">0 / 0 completed</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">CT Routine</span>
+        <div class="stat-value-row">
+          <strong id="ct-upcoming-count">0</strong>
+          <span id="ct-total-badge" class="badge badge-neutral">0 total</span>
+        </div>
+        <p id="ct-next-sub" class="stat-sub">No upcoming CTs</p>
+      </article>
+    </section>
+
+    <!-- Main Content Grid -->
+    <main class="main-grid">
+      <!-- Left Column: Routine + Courses & Sessionals -->
+      <div class="col-primary">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Routine &amp; Daily Log</h2>
+              <p id="routine-date-label" class="panel-desc">Sat–Wed active · Thu–Fri weekly holiday</p>
+            </div>
+            <div class="routine-controls">
+              <div class="week-dropdown" id="week-dropdown">
+                <button id="week-toggle-btn" class="btn btn-secondary btn-small week-btn" type="button" aria-expanded="false" aria-haspopup="listbox">
+                  <span id="week-btn-label">Week 1</span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                <div id="week-menu" class="week-menu hidden" role="listbox" aria-label="Select academic week"></div>
+              </div>
+              <div id="day-tabs" class="day-tabs" role="tablist" aria-label="Days of the week"></div>
+            </div>
+          </div>
+          <div id="week-history-bar" class="week-history-bar"></div>
+          <div id="routine-list" class="routine-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Courses &amp; Sessionals</h2>
+              <p class="panel-desc">Cancelled classes excluded · Safe-to-skip &amp; recovery matched to ATRACKER.</p>
+            </div>
+          </div>
+          <div id="subjects-grid" class="subjects-grid"></div>
+        </section>
+      </div>
+
+      <!-- Right Column: Academic Tasks & CT Routine -->
+      <aside class="col-secondary">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Academic Tasks</h2>
+              <p class="panel-desc">Click badge to toggle completion.</p>
+            </div>
+            <button id="add-task-btn" class="btn btn-small btn-primary" type="button">+ Add</button>
+          </div>
+          <div id="tasks-list" class="stack-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>CT Routine</h2>
+              <p class="panel-desc">Supports 2 teachers × 2 CTs per course.</p>
+            </div>
+            <button id="add-ct-btn" class="btn btn-small btn-primary" type="button">+ Add</button>
+          </div>
+          <div id="ct-list" class="stack-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- API & Sync Modal -->
+  <div id="sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="sync-modal-title">ATRACKER Backend API &amp; Sync</h3>
+        <button id="close-sync-modal" class="btn btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+
+      <div class="api-info-box">
+        <div class="api-row">
+          <span class="api-label">API Token (Bearer / X-API-Key)</span>
+          <div class="api-token-wrap">
+            <code id="api-token-display">loading...</code>
+            <button id="copy-token-btn" class="btn btn-small btn-secondary" type="button">Copy</button>
+          </div>
+        </div>
+        <div class="api-endpoints">
+          <span><code>GET /health</code></span>
+          <span><code>POST /sync/push</code></span>
+          <span><code>GET /sync/pull</code></span>
+        </div>
+        <p class="modal-desc">
+          For your Android phone to connect over the internet, expose this port via HTTPS (no 3xx redirects) and paste the URL + API Token into <strong>Settings → Backend API &amp; Sync</strong>.
+        </p>
+      </div>
+
+      <textarea id="json-editor" class="json-editor" spellcheck="false"></textarea>
+      <div id="json-error" class="error-text hidden"></div>
+      <div class="modal-actions">
+        <button id="reset-demo-btn" class="btn btn-secondary" type="button">Reset Demo Data</button>
+        <div class="modal-actions-right">
+          <button id="copy-json-btn" class="btn btn-secondary" type="button">Copy JSON</button>
+          <button id="apply-json-btn" class="btn btn-primary" type="button">Import JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Add Modal (Task / CT) -->
+  <div id="add-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal modal-compact">
+      <div class="modal-header">
+        <h3 id="add-modal-title">Add Item</h3>
+        <button id="close-add-modal" class="btn btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <form id="add-form" class="add-form">
+        <label>
+          Course / Subject
+          <select id="form-subject" required></select>
+        </label>
+        <label id="form-title-label">
+          Title
+          <input id="form-title" type="text" placeholder="e.g. Assignment 2" />
+        </label>
+        <div id="form-ct-fields" class="hidden">
+          <div class="form-row">
+            <label>
+              Teacher #
+              <select id="form-teacher-idx">
+                <option value="1">Teacher 1</option>
+                <option value="2">Teacher 2</option>
+              </select>
+            </label>
+            <label>
+              CT #
+              <select id="form-ct-num">
+                <option value="1">CT 1</option>
+                <option value="2">CT 2</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            Class Period
+            <select id="form-ct-period">
+              <option>1st Period</option>
+              <option>2nd Period</option>
+              <option>3rd Period</option>
+              <option>4th Period</option>
+              <option>5th Period</option>
+              <option>6th Period</option>
+            </select>
+          </label>
+          <label>
+            Syllabus
+            <input id="form-ct-syllabus" type="text" placeholder="e.g. Ch 1-3" />
+          </label>
+        </div>
+        <label>
+          Date
+          <input id="form-date" type="date" required />
+        </label>
+        <div class="modal-actions">
+          <button id="cancel-add-btn" class="btn btn-secondary" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
