@@ -314,8 +314,8 @@ def export_payload(include_meta=True):
         sync_row = conn.execute("SELECT value FROM metrics WHERE key = 'lastSyncMillis'").fetchone()
 
         semester_config = json.loads(sem_row["value"]) if sem_row else {
-            "semesterStartDate": "2026-10-03",
-            "midBreakStartDate": "2026-11-21",
+            "semesterStartDate": "",
+            "midBreakStartDate": "",
         }
         last_sync = int(sync_row["value"]) if sync_row else 0
 
@@ -397,6 +397,7 @@ def export_payload(include_meta=True):
             "lastSyncMillis": last_sync,
             "apiToken": CONFIG["apiToken"],
             "hasSerperKey": bool(CONFIG.get("serperApiKey")),
+            "hasUpstash": bool(_upstash_creds()[0] and _upstash_creds()[1]),
         }
     return payload
 
