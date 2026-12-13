@@ -226,16 +226,23 @@ function renderWeekDropdown() {
   });
 }
 
-function renderDayTabs() {
-  const container = document.getElementById("day-tabs");
-  container.innerHTML = DAYS.map(
-    (day) => `
-      <button type="button" class="day-tab ${day === selectedDay ? "active" : ""}" data-day="${day}" role="tab">
-        ${day.slice(0, 3)}
+function renderCalendarRibbon() {
+  const container = document.getElementById("calendar-ribbon");
+  container.innerHTML = DAYS.map((day) => {
+    const dObj = getDateForWeekAndDay(selectedWeek, day, state.semesterConfig);
+    const slots = getRoutineForDay(day, dObj);
+    const isHoliday = HOLIDAY_DAYS.has(day) || isInMidBreak(dObj, state.semesterConfig);
+    const dots = slots.slice(0, 4).map(() => `<span class="cal-dot"></span>`).join("");
+    return `
+      <button type="button" class="cal-day-pill ${day === selectedDay ? "active" : ""} ${isHoliday ? "holiday" : ""}" data-day="${day}">
+        <span class="cal-day-name">${day.slice(0, 3)}</span>
+        <span class="cal-day-num">${dObj.getDate()}</span>
+        <span class="cal-day-dots">${dots}</span>
       </button>
-    `
-  ).join("");
-  container.querySelectorAll(".day-tab").forEach((btn) => {
+    `;
+  }).join("");
+
+  container.querySelectorAll(".cal-day-pill").forEach((btn) => {
     btn.addEventListener("click", () => {
       selectedDay = btn.dataset.day;
       renderAll();
@@ -260,7 +267,7 @@ async function setAttendance(subjectCode, date, periodOrBlock, isSessional, next
 function renderAll() {
   if (!state) return;
   renderWeekDropdown();
-  renderDayTabs();
+  renderCalendarRibbon();
 
   const dateObj = getDateForWeekAndDay(selectedWeek, selectedDay, state.semesterConfig);
   const dateStr = formatDate(dateObj);
@@ -269,59 +276,89 @@ function renderAll() {
 
   let present = 0;
   let absent = 0;
-  let other = 0;
+  let cancelled = 0;
+  let unmarked = 0;
   for (const item of routine) {
     const log = logs.find(
       (l) => l.subjectCode === item.subjectCode && l.date === dateStr && l.periodOrBlock === item.periodOrBlock
     );
     if (log?.status === "Present") present++;
     else if (log?.status === "Absent") absent++;
-    else other++;
+    else if (log?.status === "Cancelled") cancelled++;
+    else unmarked++;
   }
 
   const dueTasks = (state.tasks || []).filter((t) => t.dueDate === dateStr);
   const dueCts = (state.ctRoutine || []).filter((ct) => ct.date === dateStr);
 
-  document.getElementById("routine-page-sub").textContent = `Week ${selectedWeek} · ${selectedDay}, ${dateStr}`;
-  document.getElementById("day-total-slots").textContent = String(routine.length);
-  document.getElementById("day-week-badge").textContent = `W${selectedWeek} · ${selectedDay.slice(0, 3)}`;
-  document.getElementById("day-date-sub").textContent = dateStr;
-  document.getElementById("day-present-count").textContent = String(present);
-  document.getElementById("day-absent-count").textContent = String(absent);
-  document.getElementById("day-other-count").textContent = String(other);
-  document.getElementById("day-due-sub").textContent = `${dueTasks.length} task(s), ${dueCts.length} CT(s) on this date`;
+  document.getElementById("planner-date-heading").textContent =
+    `${selectedDay}, ${dateObj.toLocaleDateString("en-US", { month: "long", day: "numeric" })}`;
+  document.getElementById("routine-page-sub").textContent =
+    `Week ${selectedWeek} · ${dateStr} · ${routine.length} scheduled slot${routine.length === 1 ? "" : "s"}`;
 
-  // Timeline
+  // Banner with stats & due chips
+  const dueChips = [
+    ...dueCts.map((ct) => `<span class="badge badge-info">CT: ${escapeHtml(ct.courseCode)} CT${ct.ctNumber}</span>`),
+    ...dueTasks.map((t) => `<span class="badge ${t.isCompleted ? "badge-good" : "badge-warn"}">Task: ${escapeHtml(t.title)}</span>`),
+  ].join("");
+
+  document.getElementById("day-banner").innerHTML = `
+    <div class="day-banner-stats">
+      <span class="badge badge-good">${present} Present</span>
+      <span class="badge badge-bad">${absent} Absent</span>
+      ${cancelled > 0 ? `<span class="badge badge-warn">${cancelled} Cancelled</span>` : ""}
+      <span class="badge badge-neutral">${unmarked} Unmarked</span>
+    </div>
+    <div class="day-banner-due">
+      ${dueChips || `<span class="stack-meta">No CTs or tasks due on ${dateStr}</span>`}
+    </div>
+  `;
+
+  // Vertical Time-Rail
   const timeline = document.getElementById("timeline-list");
   if (HOLIDAY_DAYS.has(selectedDay)) {
-    timeline.innerHTML = `<div class="empty-state">${escapeHtml(selectedDay)} is a weekly holiday (Thu–Fri).</div>`;
-  } else if (isInMidBreak(dateObj, state.semesterConfig)) {
+    timeline.innerHTML = `<div class="empty-state">${escapeHtml(selectedDay)} is a weekly holiday (Thu–Fri). Enjoy your day off!</div>`;
+    return;
+  }
+  if (isInMidBreak(dateObj, state.semesterConfig)) {
     timeline.innerHTML = `<div class="empty-state">Mid-Break week — no classes scheduled.</div>`;
-  } else if (routine.length === 0) {
+    return;
+  }
+  if (routine.length === 0) {
     timeline.innerHTML = `<div class="empty-state">No classes or labs scheduled for ${escapeHtml(selectedDay)}, ${dateStr}.</div>`;
-  } else {
-    let breakInserted = false;
-    const rows = [];
-    for (const item of routine) {
-      if (!breakInserted && item.startMinutes >= 10 * 60 + 50) {
-        rows.push(`<div class="timeline-break"><span>☕ Mid-Morning Break</span><span>10:30 AM – 10:50 AM</span></div>`);
-        breakInserted = true;
-      }
-      const log = logs.find(
-        (l) => l.subjectCode === item.subjectCode && l.date === dateStr && l.periodOrBlock === item.periodOrBlock
-      );
-      const status = log?.status || "";
-      const allowed = canLogSlot(dateStr, item.startMinutes);
-      const disabledAttr = allowed ? "" : 'disabled title="Cannot log future or unstarted class"';
+    return;
+  }
 
+  let breakInserted = false;
+  const rows = [];
+  for (const item of routine) {
+    if (!breakInserted && item.startMinutes >= 10 * 60 + 50) {
       rows.push(`
-        <div class="routine-item">
-          <div class="routine-left">
-            <span class="routine-time">${escapeHtml(item.periodOrBlock)}<br><small>${escapeHtml(item.timeLabel)}</small></span>
-            <div>
-              <div class="routine-title">${escapeHtml(item.subjectCode)} — ${escapeHtml(item.title)}</div>
-              <div class="routine-meta">${escapeHtml(item.teacher || "Instructor TBA")}${item.isSessional ? " · Sessional" : ""}</div>
-            </div>
+        <div class="rail-row">
+          <div class="rail-time">10:30 AM<span>10:50 AM</span></div>
+          <div class="rail-spine"><span class="rail-node break-node"></span></div>
+          <div class="rail-break-pill"><span>☕ Mid-Morning Break</span><span>20 min</span></div>
+        </div>
+      `);
+      breakInserted = true;
+    }
+
+    const [startTime, endTime] = item.timeLabel.split("–").map((s) => s.trim());
+    const log = logs.find(
+      (l) => l.subjectCode === item.subjectCode && l.date === dateStr && l.periodOrBlock === item.periodOrBlock
+    );
+    const status = log?.status || "";
+    const allowed = canLogSlot(dateStr, item.startMinutes);
+    const disabledAttr = allowed ? "" : 'disabled title="Cannot log future or unstarted class"';
+
+    rows.push(`
+      <div class="rail-row">
+        <div class="rail-time">${escapeHtml(startTime)}<span>${escapeHtml(endTime || "")}</span></div>
+        <div class="rail-spine"><span class="rail-node ${item.isSessional ? "lab" : ""}"></span></div>
+        <div class="rail-card ${item.isSessional ? "lab" : ""}">
+          <div>
+            <div class="rail-card-title">${escapeHtml(item.subjectCode)} — ${escapeHtml(item.title)}</div>
+            <div class="rail-card-meta">${escapeHtml(item.periodOrBlock)} · ${escapeHtml(item.teacher || "Instructor TBA")}${item.isSessional ? " · Lab Block" : ""}</div>
           </div>
           <div class="routine-actions">
             <button type="button" ${disabledAttr} class="pill-btn ${status === "Present" ? "active-present" : ""}"
@@ -335,47 +372,16 @@ function renderAll() {
               data-sessional="${item.isSessional}" data-action="Cancelled">Cancelled</button>
           </div>
         </div>
-      `);
-    }
-    timeline.innerHTML = rows.join("");
-    timeline.querySelectorAll(".pill-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        setAttendance(btn.dataset.code, dateStr, btn.dataset.slot, btn.dataset.sessional === "true", btn.dataset.action);
-      });
-    });
+      </div>
+    `);
   }
 
-  // Due on This Date
-  const eventsEl = document.getElementById("day-events-list");
-  const eventCards = [
-    ...dueCts.map(
-      (ct) => `
-      <div class="stack-item">
-        <div class="stack-top">
-          <div>
-            <div class="stack-title">CT: ${escapeHtml(ct.courseCode)} · T${ct.teacherIndex} CT${ct.ctNumber}</div>
-            <div class="stack-meta">${escapeHtml(ct.classPeriod)}${ct.syllabus ? ` · ${escapeHtml(ct.syllabus)}` : ""}</div>
-          </div>
-          <span class="badge ${ct.isCompleted ? "badge-good" : "badge-info"}">${ct.isCompleted ? "Done" : "CT"}</span>
-        </div>
-      </div>`
-    ),
-    ...dueTasks.map(
-      (t) => `
-      <div class="stack-item">
-        <div class="stack-top">
-          <div>
-            <div class="stack-title">${escapeHtml(t.title)}</div>
-            <div class="stack-meta">${escapeHtml(t.subjectCode)} · Task</div>
-          </div>
-          <span class="badge ${t.isCompleted ? "badge-good" : "badge-warn"}">${t.isCompleted ? "Completed" : "Pending"}</span>
-        </div>
-      </div>`
-    ),
-  ];
-  eventsEl.innerHTML = eventCards.length
-    ? eventCards.join("")
-    : `<div class="empty-state">No tasks or CTs due on ${dateStr}.</div>`;
+  timeline.innerHTML = rows.join("");
+  timeline.querySelectorAll(".pill-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setAttendance(btn.dataset.code, dateStr, btn.dataset.slot, btn.dataset.sessional === "true", btn.dataset.action);
+    });
+  });
 }
 
 function initControls() {

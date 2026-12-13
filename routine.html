@@ -3,103 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ATRACKER Routine — Day Timeline</title>
+  <title>ATRACKER Routine — Day Planner</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
+  <div class="app-shell planner-shell">
+    <!-- Compact Top Navigation -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">AT</div>
+        <a href="/" class="btn btn-secondary btn-small">← Dashboard</a>
         <div>
-          <h1>Day Routine Timeline</h1>
-          <p id="routine-page-sub" class="subtitle">Loading day schedule...</p>
+          <h1 id="planner-date-heading">Day Planner</h1>
+          <p id="routine-page-sub" class="subtitle">Loading schedule...</p>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+        <div class="week-dropdown" id="week-dropdown">
+          <button id="week-toggle-btn" class="btn btn-secondary week-btn" type="button" aria-expanded="false" aria-haspopup="listbox">
+            <span id="week-btn-label">Week 1</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div id="week-menu" class="week-menu hidden" role="listbox" aria-label="Select academic week"></div>
+        </div>
         <button id="theme-toggle-btn" class="btn btn-icon" type="button" aria-label="Toggle theme" title="Toggle light/dark theme">
           ☀
         </button>
       </div>
     </header>
 
-    <!-- Day Summary KPIs -->
-    <section class="stats-grid" aria-label="Selected day summary">
-      <article class="stat-card">
-        <span class="stat-label">Scheduled Slots</span>
-        <div class="stat-value-row">
-          <strong id="day-total-slots">0</strong>
-          <span id="day-week-badge" class="badge badge-info">Week 1</span>
-        </div>
-        <p id="day-date-sub" class="stat-sub">--</p>
-      </article>
+    <!-- 7-Day Calendar Ribbon -->
+    <section id="calendar-ribbon" class="calendar-ribbon" aria-label="Week calendar strip"></section>
 
-      <article class="stat-card">
-        <span class="stat-label">Present</span>
-        <div class="stat-value-row">
-          <strong id="day-present-count">0</strong>
-          <span class="badge badge-good">Attended</span>
-        </div>
-        <p class="stat-sub">Logged on this date</p>
-      </article>
+    <!-- Inline Day Status & Due Chips -->
+    <section id="day-banner" class="day-banner"></section>
 
-      <article class="stat-card">
-        <span class="stat-label">Absent</span>
-        <div class="stat-value-row">
-          <strong id="day-absent-count">0</strong>
-          <span class="badge badge-bad">Missed</span>
-        </div>
-        <p class="stat-sub">Logged on this date</p>
-      </article>
-
-      <article class="stat-card">
-        <span class="stat-label">Cancelled / Unmarked</span>
-        <div class="stat-value-row">
-          <strong id="day-other-count">0</strong>
-          <span class="badge badge-neutral">Remaining</span>
-        </div>
-        <p id="day-due-sub" class="stat-sub">0 tasks/CTs on this date</p>
-      </article>
-    </section>
-
-    <!-- Main Timeline & Day Items -->
-    <main class="main-grid">
-      <div class="col-primary">
-        <section class="panel">
-          <div class="panel-header">
-            <div>
-              <h2>Full Day Schedule (08:00 AM – 05:00 PM)</h2>
-              <p id="timeline-desc" class="panel-desc">Switch week or day to inspect &amp; update attendance.</p>
-            </div>
-            <div class="routine-controls">
-              <div class="week-dropdown" id="week-dropdown">
-                <button id="week-toggle-btn" class="btn btn-secondary btn-small week-btn" type="button" aria-expanded="false" aria-haspopup="listbox">
-                  <span id="week-btn-label">Week 1</span>
-                  <span aria-hidden="true">▾</span>
-                </button>
-                <div id="week-menu" class="week-menu hidden" role="listbox" aria-label="Select academic week"></div>
-              </div>
-              <div id="day-tabs" class="day-tabs" role="tablist" aria-label="Days of the week"></div>
-            </div>
-          </div>
-          <div id="timeline-list" class="timeline-list"></div>
-        </section>
-      </div>
-
-      <aside class="col-secondary">
-        <section class="panel">
-          <div class="panel-header">
-            <div>
-              <h2>Due on This Date</h2>
-              <p class="panel-desc">Class tests &amp; academic tasks matching this date.</p>
-            </div>
-          </div>
-          <div id="day-events-list" class="stack-list"></div>
-        </section>
-      </aside>
+    <!-- Vertical Time-Rail Timeline -->
+    <main class="time-rail-panel">
+      <div id="timeline-list" class="time-rail"></div>
     </main>
   </div>
 
