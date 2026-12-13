@@ -340,41 +340,49 @@ def serper_request(endpoint, query, api_key):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _force_https_ruet(url):
+    if url and url.startswith("http://") and "ruet.ac.bd" in url:
+        return "https://" + url[len("http://"):]
+    return url
+
+
 def auto_lookup_ruet_teacher(name, dept_hint="", api_key=""):
     if not api_key or not name:
         return None
     clean_name = re.sub(r"\b(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.)\s*", "", name, flags=re.I).strip()
     dept = re.match(r"^[A-Za-z]+", dept_hint or "")
     dept_str = dept.group(0) if dept else ""
-    query = f'site:ruet.ac.bd "{clean_name}" {dept_str}'.strip()
+    queries = [f'site:ruet.ac.bd "{clean_name}" {dept_str}'.strip(), f"site:ruet.ac.bd {clean_name}"]
 
     profile_url = ""
     designation = ""
     photo_url = ""
     email = ""
 
-    try:
-        web_res = serper_request("search", query, api_key)
-        organic = web_res.get("organic", [])
-        if organic:
-            top = organic[0]
-            profile_url = top.get("link", "")
-            snippet = top.get("snippet", "")
-            for role in ("Professor", "Associate Professor", "Assistant Professor", "Lecturer"):
-                if role.lower() in snippet.lower() or role.lower() in top.get("title", "").lower():
-                    designation = role + (f", {dept_str.upper()}" if dept_str else ", RUET")
-                    break
-            em = re.search(r"[A-Za-z0-9._%+-]+@ruet\.ac\.bd", snippet)
-            if em:
-                email = em.group(0)
-    except Exception:
-        pass
+    for q in queries:
+        try:
+            web_res = serper_request("search", q, api_key)
+            organic = web_res.get("organic", [])
+            if organic:
+                top = organic[0]
+                profile_url = _force_https_ruet(top.get("link", ""))
+                snippet = top.get("snippet", "")
+                for role in ("Professor", "Associate Professor", "Assistant Professor", "Lecturer"):
+                    if role.lower() in snippet.lower() or role.lower() in top.get("title", "").lower():
+                        designation = role + (f", {dept_str.upper()}" if dept_str else ", RUET")
+                        break
+                em = re.search(r"[A-Za-z0-9._%+-]+@ruet\.ac\.bd", snippet)
+                if em:
+                    email = em.group(0)
+                break
+        except Exception:
+            pass
 
     try:
-        img_res = serper_request("images", f'site:ruet.ac.bd "{clean_name}"', api_key)
+        img_res = serper_request("images", f'site:ruet.ac.bd {clean_name}', api_key)
         images = img_res.get("images", [])
         if images:
-            photo_url = images[0].get("imageUrl", "")
+            photo_url = _force_https_ruet(images[0].get("imageUrl", ""))
     except Exception:
         pass
 
@@ -559,6 +567,19 @@ def apply_push_payload(data, replace_all=False):
                 ),
             )
 
+        if replace_all:
+            conn.execute(
+                """
+                DELETE FROM faculty_profiles
+                WHERE name NOT IN (
+                    SELECT teacher1 FROM courses WHERE teacher1 != ''
+                    UNION SELECT teacher2 FROM courses WHERE teacher2 != ''
+                    UNION SELECT teacher1 FROM sessionals WHERE teacher1 != ''
+                    UNION SELECT teacher2 FROM sessionals WHERE teacher2 != ''
+                    UNION SELECT teacherName FROM ct_routine WHERE teacherName != ''
+                )
+                """
+            )
         conn.execute(
             "INSERT OR REPLACE INTO metrics (key, value) VALUES (?, ?)",
             ("lastSyncMillis", str(now_ms)),
