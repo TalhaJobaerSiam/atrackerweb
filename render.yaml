@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: atracker-web
+    name: atrackerweb
     runtime: python
     plan: free
     buildCommand: ""
