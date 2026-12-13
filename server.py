@@ -630,6 +630,10 @@ class AtrackerHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        # Public lightweight keep-alive ping (no auth required)
+        if path == "/ping":
+            return self._send_json(200, {"ok": True, "app": "atrackerweb"})
+
         # ATRACKER App REST Endpoints (Token-Protected)
         if path == "/health":
             if not self._is_authorized():
