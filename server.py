@@ -14,6 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("ATRACKER_DB_PATH", str(BASE_DIR / "atracker.db")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 CONFIG_PATH = BASE_DIR / "server_config.json"
+UPSTASH_KEY = "atracker_snapshot_v1"
 
 
 def load_or_create_config():
@@ -130,6 +131,77 @@ def init_db():
         )
 
         conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
+    restore_from_upstash_if_empty()
+
+
+def _upstash_creds():
+    url = os.environ.get("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+    token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    return url, token
+
+
+def save_to_upstash():
+    url, token = _upstash_creds()
+    if not url or not token:
+        return
+    try:
+        snapshot = export_payload(include_meta=True)
+        snapshot.pop("_meta", None)
+        req = urllib.request.Request(
+            f"{url}/set/{UPSTASH_KEY}",
+            data=json.dumps(snapshot).encode("utf-8"),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=8)
+    except Exception:
+        pass
+
+
+def restore_from_upstash_if_empty():
+    url, token = _upstash_creds()
+    if not url or not token:
+        return
+    with get_db() as conn:
+        has_data = (
+            conn.execute("SELECT COUNT(*) FROM courses").fetchone()[0] > 0
+            or conn.execute("SELECT COUNT(*) FROM attendance_logs").fetchone()[0] > 0
+            or conn.execute("SELECT COUNT(*) FROM faculty_profiles").fetchone()[0] > 0
+        )
+    if has_data:
+        return
+    try:
+        req = urllib.request.Request(
+            f"{url}/get/{UPSTASH_KEY}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        res = json.loads(urllib.request.urlopen(req, timeout=8).read().decode("utf-8"))
+        raw = res.get("result")
+        if not raw:
+            return
+        data = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(data, dict):
+            apply_push_payload(data, replace_all=True, sync_cloud=False)
+            with get_db() as conn:
+                for fp in data.get("facultyProfiles", []):
+                    name = str(fp.get("name", "")).strip()
+                    if not name:
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO faculty_profiles (name, photoUrl, profileUrl, designation, email)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            name,
+                            fp.get("photoUrl", ""),
+                            fp.get("profileUrl", ""),
+                            fp.get("designation", ""),
+                            fp.get("email", ""),
+                        ),
+                    )
+    except Exception:
+        pass
 
 
 def seed_demo_data(conn):
@@ -439,10 +511,12 @@ def auto_fill_missing_faculty(limit=10):
                     ),
                 )
                 updated += 1
+    if updated > 0:
+        save_to_upstash()
     return updated
 
 
-def apply_push_payload(data, replace_all=False):
+def apply_push_payload(data, replace_all=False, sync_cloud=True):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     with get_db() as conn:
         if replace_all:
@@ -584,7 +658,9 @@ def apply_push_payload(data, replace_all=False):
             "INSERT OR REPLACE INTO metrics (key, value) VALUES (?, ?)",
             ("lastSyncMillis", str(now_ms)),
         )
-    threading.Thread(target=auto_fill_missing_faculty, daemon=True).start()
+    if sync_cloud:
+        save_to_upstash()
+        threading.Thread(target=auto_fill_missing_faculty, daemon=True).start()
     return now_ms
 
 
@@ -708,6 +784,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                         """,
                         (code, date, slot, status, is_sessional, now_ms),
                     )
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/tasks":
@@ -728,6 +805,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                     """,
                     (mkey, title, code, due_date, is_completed, now_ms),
                 )
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/ct":
@@ -754,6 +832,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                         1 if body.get("isCompleted") else 0,
                     ),
                 )
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/faculty/auto-fill":
@@ -788,6 +867,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                         str(body.get("email", "")).strip(),
                     ),
                 )
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/import":
@@ -808,6 +888,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                 )
                 conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('initialized', '1')")
                 conn.execute("INSERT OR REPLACE INTO metrics (key, value) VALUES ('lastSyncMillis', '0')")
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/reset-demo":
@@ -822,6 +903,7 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                     """
                 )
                 seed_demo_data(conn)
+            save_to_upstash()
             return self._send_json(200, export_payload(include_meta=True))
 
         return self._send_json(404, {"ok": False, "error": "Unknown endpoint"})
