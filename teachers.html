@@ -18,6 +18,8 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="search-key-btn" class="btn btn-secondary" type="button">Search Key</button>
+        <button id="auto-fill-btn" class="btn btn-primary" type="button">Auto-Fill from RUET</button>
         <button id="theme-toggle-btn" class="btn btn-icon" type="button" aria-label="Toggle theme" title="Toggle light/dark theme">
           ☀
         </button>
@@ -60,6 +62,29 @@
         <div class="modal-actions">
           <button id="cancel-faculty-btn" class="btn btn-secondary" type="button">Cancel</button>
           <button class="btn btn-primary" type="submit">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Search Key Modal -->
+  <div id="key-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+    <div class="modal modal-compact">
+      <div class="modal-header">
+        <h3 id="key-modal-title">RUET Auto-Search Key</h3>
+        <button id="close-key-modal" class="btn btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <p class="modal-desc">
+        Paste your free <strong>Serper.dev</strong> API key here. Whenever your app sends new teachers (or you click Auto-Fill), the server searches <code>ruet.ac.bd</code> automatically for their photo and webpage.
+      </p>
+      <form id="key-form" class="add-form">
+        <label>
+          Serper API Key
+          <input id="serper-key-input" type="password" placeholder="Paste your key here..." required />
+        </label>
+        <div class="modal-actions">
+          <button id="cancel-key-btn" class="btn btn-secondary" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Key</button>
         </div>
       </form>
     </div>

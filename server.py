@@ -1,7 +1,9 @@
 import json
 import os
+import re
 import secrets
 import sqlite3
+import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,12 +17,14 @@ CONFIG_PATH = BASE_DIR / "server_config.json"
 
 def load_or_create_config():
     env_token = os.environ.get("ATRACKER_API_TOKEN", "").strip()
+    env_serper = os.environ.get("SERPER_API_KEY", "").strip()
     if CONFIG_PATH.exists():
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = json.load(f)
     else:
         cfg = {
             "apiToken": env_token or f"atrk_{secrets.token_urlsafe(24)}",
+            "serperApiKey": env_serper,
             "port": 8080,
         }
         try:
@@ -30,7 +34,17 @@ def load_or_create_config():
             pass
     if env_token:
         cfg["apiToken"] = env_token
+    if env_serper:
+        cfg["serperApiKey"] = env_serper
     return cfg
+
+
+def save_config(cfg):
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except OSError:
+        pass
 
 
 CONFIG = load_or_create_config()
@@ -312,8 +326,114 @@ def export_payload(include_meta=True):
         payload["_meta"] = {
             "lastSyncMillis": last_sync,
             "apiToken": CONFIG["apiToken"],
+            "hasSerperKey": bool(CONFIG.get("serperApiKey")),
         }
     return payload
+
+
+def serper_request(endpoint, query, api_key):
+    req = urllib.request.Request(
+        f"https://google.serper.dev/{endpoint}",
+        data=json.dumps({"q": query, "num": 5}).encode("utf-8"),
+        headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def auto_lookup_ruet_teacher(name, dept_hint="", api_key=""):
+    if not api_key or not name:
+        return None
+    clean_name = re.sub(r"\b(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.)\s*", "", name, flags=re.I).strip()
+    dept = re.match(r"^[A-Za-z]+", dept_hint or "")
+    dept_str = dept.group(0) if dept else ""
+    query = f'site:ruet.ac.bd "{clean_name}" {dept_str}'.strip()
+
+    profile_url = ""
+    designation = ""
+    photo_url = ""
+    email = ""
+
+    try:
+        web_res = serper_request("search", query, api_key)
+        organic = web_res.get("organic", [])
+        if organic:
+            top = organic[0]
+            profile_url = top.get("link", "")
+            snippet = top.get("snippet", "")
+            for role in ("Professor", "Associate Professor", "Assistant Professor", "Lecturer"):
+                if role.lower() in snippet.lower() or role.lower() in top.get("title", "").lower():
+                    designation = role + (f", {dept_str.upper()}" if dept_str else ", RUET")
+                    break
+            em = re.search(r"[A-Za-z0-9._%+-]+@ruet\.ac\.bd", snippet)
+            if em:
+                email = em.group(0)
+    except Exception:
+        pass
+
+    try:
+        img_res = serper_request("images", f'site:ruet.ac.bd "{clean_name}"', api_key)
+        images = img_res.get("images", [])
+        if images:
+            photo_url = images[0].get("imageUrl", "")
+    except Exception:
+        pass
+
+    if not profile_url and not photo_url:
+        return None
+    return {
+        "name": name,
+        "photoUrl": photo_url,
+        "profileUrl": profile_url,
+        "designation": designation,
+        "email": email,
+    }
+
+
+def auto_fill_missing_faculty(limit=10):
+    api_key = CONFIG.get("serperApiKey", "").strip()
+    if not api_key:
+        return 0
+    updated = 0
+    with get_db() as conn:
+        existing = {
+            r["name"]: dict(r)
+            for r in conn.execute("SELECT name, profileUrl, photoUrl FROM faculty_profiles").fetchall()
+        }
+        teachers = {}
+        for row in conn.execute("SELECT code, teacher1, teacher2 FROM courses").fetchall():
+            for t in (row["teacher1"], row["teacher2"]):
+                if t and t.strip():
+                    teachers.setdefault(t.strip(), row["code"])
+        for row in conn.execute("SELECT code, teacher1, teacher2 FROM sessionals").fetchall():
+            for t in (row["teacher1"], row["teacher2"]):
+                if t and t.strip():
+                    teachers.setdefault(t.strip(), row["code"])
+
+        for name, code in teachers.items():
+            if updated >= limit:
+                break
+            cur = existing.get(name)
+            if cur and cur.get("profileUrl"):
+                continue
+            found = auto_lookup_ruet_teacher(name, code, api_key)
+            if found:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO faculty_profiles (name, photoUrl, profileUrl, designation, email)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        name,
+                        found["photoUrl"],
+                        found["profileUrl"],
+                        found["designation"],
+                        found["email"],
+                    ),
+                )
+                updated += 1
+    return updated
 
 
 def apply_push_payload(data, replace_all=False):
@@ -445,6 +565,7 @@ def apply_push_payload(data, replace_all=False):
             "INSERT OR REPLACE INTO metrics (key, value) VALUES (?, ?)",
             ("lastSyncMillis", str(now_ms)),
         )
+    auto_fill_missing_faculty()
     return now_ms
 
 
@@ -610,6 +731,20 @@ class AtrackerHandler(BaseHTTPRequestHandler):
                         1 if body.get("isCompleted") else 0,
                     ),
                 )
+            return self._send_json(200, export_payload(include_meta=True))
+
+        if path == "/api/faculty/auto-fill":
+            if not CONFIG.get("serperApiKey"):
+                return self._send_json(400, {"ok": False, "error": "Search Key not set yet."})
+            count = auto_fill_missing_faculty(limit=15)
+            payload = export_payload(include_meta=True)
+            payload["autoFilledCount"] = count
+            return self._send_json(200, payload)
+
+        if path == "/api/faculty/config":
+            key = str(body.get("serperApiKey", "")).strip()
+            CONFIG["serperApiKey"] = key
+            save_config(CONFIG)
             return self._send_json(200, export_payload(include_meta=True))
 
         if path == "/api/faculty":

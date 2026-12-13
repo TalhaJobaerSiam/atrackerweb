@@ -120,6 +120,8 @@ function renderFaculty() {
   document.getElementById("faculty-count-badge").textContent = `${filtered.length} instructor${filtered.length === 1 ? "" : "s"}`;
   document.getElementById("faculty-sub").textContent =
     `${all.length} faculty members linked to ${(state.courses || []).length} courses & ${(state.sessionals || []).length} labs`;
+  document.getElementById("search-key-btn").textContent =
+    state._meta?.hasSerperKey ? "Search Key ✓" : "Set Search Key";
 
   const grid = document.getElementById("faculty-grid");
   if (filtered.length === 0) {
@@ -189,6 +191,50 @@ function initControls() {
   const modal = document.getElementById("faculty-modal");
   document.getElementById("close-faculty-modal").addEventListener("click", () => modal.classList.add("hidden"));
   document.getElementById("cancel-faculty-btn").addEventListener("click", () => modal.classList.add("hidden"));
+
+  const keyModal = document.getElementById("key-modal");
+  document.getElementById("search-key-btn").addEventListener("click", () => keyModal.classList.remove("hidden"));
+  document.getElementById("close-key-modal").addEventListener("click", () => keyModal.classList.add("hidden"));
+  document.getElementById("cancel-key-btn").addEventListener("click", () => keyModal.classList.add("hidden"));
+
+  document.getElementById("key-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const key = document.getElementById("serper-key-input").value.trim();
+    if (!key) return;
+    const res = await fetch("/api/faculty/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serperApiKey: key }),
+    });
+    state = await res.json();
+    keyModal.classList.add("hidden");
+    renderFaculty();
+  });
+
+  document.getElementById("auto-fill-btn").addEventListener("click", async () => {
+    if (!state._meta?.hasSerperKey) {
+      keyModal.classList.remove("hidden");
+      return;
+    }
+    const btn = document.getElementById("auto-fill-btn");
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Searching RUET...";
+    try {
+      const res = await fetch("/api/faculty/auto-fill", { method: "POST", body: "{}" });
+      const data = await res.json();
+      if (res.ok) {
+        state = data;
+        renderFaculty();
+        btn.textContent = `Filled ${data.autoFilledCount || 0} ✓`;
+      } else {
+        btn.textContent = "Error";
+      }
+    } finally {
+      btn.disabled = false;
+      setTimeout(() => (btn.textContent = orig), 1800);
+    }
+  });
 
   document.getElementById("faculty-form").addEventListener("submit", async (e) => {
     e.preventDefault();
