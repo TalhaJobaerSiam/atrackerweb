@@ -374,93 +374,13 @@ async function setAttendance(subjectCode, date, periodOrBlock, isSessional, next
   renderAll();
 }
 
-function renderWeekDropdown() {
-  const activeWeek = getCurrentActiveWeek(state.semesterConfig);
-  if (selectedWeek === null || selectedWeek > activeWeek) {
-    selectedWeek = activeWeek;
-  }
-
-  document.getElementById("week-btn-label").textContent =
-    selectedWeek === activeWeek ? `Week ${selectedWeek} (Current)` : `Week ${selectedWeek}`;
-
-  const menu = document.getElementById("week-menu");
-  const options = [];
-  for (let w = 1; w <= activeWeek; w++) {
-    const start = getWeekStartDate(w, state.semesterConfig);
-    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-    options.push(`
-      <button
-        type="button"
-        class="week-option ${w === selectedWeek ? "active" : ""}"
-        data-week="${w}"
-        role="option"
-        aria-selected="${w === selectedWeek}"
-      >
-        <span>Week ${w}${w === activeWeek ? " (Current)" : ""}</span>
-        <span class="week-option-dates">${formatShortDate(start)} – ${formatShortDate(end)}</span>
-      </button>
-    `);
-  }
-  menu.innerHTML = options.join("");
-
-  menu.querySelectorAll(".week-option").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selectedWeek = Number(btn.dataset.week);
-      menu.classList.add("hidden");
-      document.getElementById("week-toggle-btn").setAttribute("aria-expanded", "false");
-      renderAll();
-    });
-  });
-}
-
-function renderWeekHistoryBar() {
-  const bar = document.getElementById("week-history-bar");
-  const activeWeek = getCurrentActiveWeek(state.semesterConfig);
-  let present = 0;
-  let absent = 0;
-  let cancelled = 0;
-  let unmarked = 0;
-
-  for (const dayName of DAYS) {
-    if (HOLIDAY_DAYS.has(dayName)) continue;
-    const dObj = getDateForWeekAndDay(selectedWeek, dayName, state.semesterConfig);
-    const dStr = formatDate(dObj);
-    const slots = getRoutineForDay(dayName, dObj);
-    for (const s of slots) {
-      const log = (state.attendanceLogs || []).find(
-        (l) => l.subjectCode === s.subjectCode && l.date === dStr && l.periodOrBlock === s.periodOrBlock
-      );
-      if (!log) unmarked++;
-      else if (log.status === "Present") present++;
-      else if (log.status === "Absent") absent++;
-      else if (log.status === "Cancelled") cancelled++;
-    }
-  }
-
-  const label = selectedWeek < activeWeek
-    ? `Past History · Week ${selectedWeek}`
-    : `Current Week · Week ${selectedWeek}`;
-
-  bar.innerHTML = `
-    <span><strong>${label}</strong></span>
-    <div class="week-history-pills">
-      <span class="badge badge-good">${present} Present</span>
-      <span class="badge badge-bad">${absent} Absent</span>
-      ${cancelled > 0 ? `<span class="badge badge-warn">${cancelled} Cancelled</span>` : ""}
-      <span class="badge badge-neutral">${unmarked} Unmarked</span>
-    </div>
-  `;
-}
-
 function renderRoutine() {
   const activeWeek = getCurrentActiveWeek(state.semesterConfig);
-  if (selectedWeek === null || selectedWeek > activeWeek) {
-    selectedWeek = activeWeek;
-  }
-  const dateObj = getDateForWeekAndDay(selectedWeek, selectedDay, state.semesterConfig);
+  selectedWeek = activeWeek;
+  const dateObj = getDateForWeekAndDay(activeWeek, selectedDay, state.semesterConfig);
   const dateStr = formatDate(dateObj);
   document.getElementById("routine-date-label").textContent =
-    `Week ${selectedWeek} · ${selectedDay}, ${dateStr} · Sat–Wed active`;
+    `Week ${activeWeek} · ${selectedDay}, ${dateStr} · Sat–Wed active`;
 
   const container = document.getElementById("routine-list");
   if (HOLIDAY_DAYS.has(selectedDay)) {
@@ -657,9 +577,7 @@ function renderCTs() {
 function renderAll() {
   if (!state) return;
   renderSummary();
-  renderWeekDropdown();
   renderDayTabs();
-  renderWeekHistoryBar();
   renderRoutine();
   renderSubjects();
   renderTasks();
@@ -682,23 +600,6 @@ function initTheme() {
 }
 
 function initControls() {
-  const weekToggleBtn = document.getElementById("week-toggle-btn");
-  const weekMenu = document.getElementById("week-menu");
-  const weekDropdown = document.getElementById("week-dropdown");
-
-  weekToggleBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const isHidden = weekMenu.classList.toggle("hidden");
-    weekToggleBtn.setAttribute("aria-expanded", String(!isHidden));
-  });
-
-  document.addEventListener("click", (e) => {
-    if (!weekDropdown.contains(e.target)) {
-      weekMenu.classList.add("hidden");
-      weekToggleBtn.setAttribute("aria-expanded", "false");
-    }
-  });
-
   const syncModal = document.getElementById("sync-modal");
   const jsonEditor = document.getElementById("json-editor");
   const jsonError = document.getElementById("json-error");
