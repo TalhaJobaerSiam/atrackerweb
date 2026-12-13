@@ -1,0 +1,406 @@
+const THEME_KEY = "atracker_theme_v1";
+const DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const JS_DAY_TO_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const HOLIDAY_DAYS = new Set(["Thursday", "Friday"]);
+
+const THEORY_SLOTS = {
+  1: { name: "1st Period", label: "08:00 AM – 08:50 AM", startMinutes: 8 * 60 },
+  2: { name: "2nd Period", label: "08:50 AM – 09:40 AM", startMinutes: 8 * 60 + 50 },
+  3: { name: "3rd Period", label: "09:40 AM – 10:30 AM", startMinutes: 9 * 60 + 40 },
+  4: { name: "4th Period", label: "10:50 AM – 11:40 AM", startMinutes: 10 * 60 + 50 },
+  5: { name: "5th Period", label: "11:40 AM – 12:30 PM", startMinutes: 11 * 60 + 40 },
+  6: { name: "6th Period", label: "12:30 PM – 01:20 PM", startMinutes: 12 * 60 + 30 },
+};
+
+const LAB_BLOCKS = {
+  1: { name: "Block 1", label: "08:00 AM – 10:30 AM", startMinutes: 8 * 60 },
+  2: { name: "Block 2", label: "10:50 AM – 01:20 PM", startMinutes: 10 * 60 + 50 },
+  3: { name: "Block 3", label: "02:30 PM – 05:00 PM", startMinutes: 14 * 60 + 30 },
+};
+
+let state = null;
+const params = new URLSearchParams(window.location.search);
+let selectedDay = DAYS.includes(params.get("day")) ? params.get("day") : JS_DAY_TO_NAME[new Date().getDay()];
+let selectedWeek = params.get("week") ? Number(params.get("week")) : null;
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function parseLocalDate(yyyyMmDd) {
+  if (!yyyyMmDd) return null;
+  const [y, m, d] = yyyyMmDd.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function formatDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function formatShortDate(d) {
+  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+}
+
+function daysBetween(a, b) {
+  const msPerDay = 86400000;
+  const da = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+  const db = new Date(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((db - da) / msPerDay);
+}
+
+function isInMidBreak(dateObj, semCfg) {
+  const midStart = parseLocalDate(semCfg?.midBreakStartDate);
+  if (!midStart) return false;
+  const diff = daysBetween(midStart, dateObj);
+  return diff >= 0 && diff <= 6;
+}
+
+function getCurrentActiveWeek(semCfg) {
+  const semStart = parseLocalDate(semCfg?.semesterStartDate);
+  if (!semStart) return 1;
+  const today = new Date();
+  const midStart = parseLocalDate(semCfg?.midBreakStartDate);
+  const rawElapsed = daysBetween(semStart, today);
+  if (rawElapsed < 0) return 1;
+  if (midStart && isInMidBreak(today, semCfg)) {
+    const preBreakDays = Math.max(0, daysBetween(semStart, midStart));
+    return Math.min(14, Math.max(1, Math.floor(preBreakDays / 7)));
+  }
+  let activeElapsed = rawElapsed;
+  if (midStart && daysBetween(midStart, today) > 6) {
+    activeElapsed -= 7;
+  }
+  return Math.min(14, Math.max(1, Math.floor(activeElapsed / 7) + 1));
+}
+
+function getWeekStartDate(weekNum, semCfg) {
+  const semStart = parseLocalDate(semCfg?.semesterStartDate);
+  if (!semStart) {
+    const today = new Date();
+    const todayIdx = DAYS.indexOf(JS_DAY_TO_NAME[today.getDay()]);
+    return new Date(today.getFullYear(), today.getMonth(), today.getDate() - todayIdx);
+  }
+  let start = new Date(semStart.getFullYear(), semStart.getMonth(), semStart.getDate() + (weekNum - 1) * 7);
+  const midStart = parseLocalDate(semCfg?.midBreakStartDate);
+  if (midStart && daysBetween(midStart, start) >= 0) {
+    start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+  }
+  return start;
+}
+
+function getDateForWeekAndDay(weekNum, dayName, semCfg) {
+  const weekStart = getWeekStartDate(weekNum, semCfg);
+  const dayIdx = DAYS.indexOf(dayName);
+  return new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + dayIdx);
+}
+
+function doesSessionalRunOnDate(sessional, dateObj, semCfg) {
+  if (isInMidBreak(dateObj, semCfg)) return false;
+  const repeat = sessional.repeatType || "Every Week";
+  if (repeat === "Every Week") return true;
+  if (repeat === "Custom") {
+    const targetStr = formatDate(dateObj);
+    return String(sessional.customDates || "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .includes(targetStr);
+  }
+  if (repeat === "Every 2 Weeks") {
+    const anchor = parseLocalDate(sessional.startDate || semCfg?.semesterStartDate);
+    if (!anchor) return true;
+    let elapsed = daysBetween(anchor, dateObj);
+    if (elapsed < 0) return false;
+    const midStart = parseLocalDate(semCfg?.midBreakStartDate);
+    if (midStart && daysBetween(anchor, midStart) >= 0 && daysBetween(midStart, dateObj) > 6) {
+      elapsed -= 7;
+    }
+    return Math.floor(elapsed / 7) % 2 === 0;
+  }
+  return true;
+}
+
+function canLogSlot(dateStr, startMinutes) {
+  const now = new Date();
+  const todayStr = formatDate(now);
+  if (dateStr > todayStr) return false;
+  if (dateStr < todayStr) return true;
+  return now.getHours() * 60 + now.getMinutes() >= startMinutes;
+}
+
+function getRoutineForDay(dayName, dateObj) {
+  const items = [];
+  const semCfg = state.semesterConfig || {};
+  if (HOLIDAY_DAYS.has(dayName) || isInMidBreak(dateObj, semCfg)) return items;
+
+  for (const c of state.courses || []) {
+    const slots = String(c.scheduleSlots || "").split(",").map((s) => s.trim()).filter(Boolean);
+    for (const slot of slots) {
+      const [d, pStr] = slot.split("-");
+      const pNum = Number(pStr);
+      if (d === dayName && THEORY_SLOTS[pNum]) {
+        const meta = THEORY_SLOTS[pNum];
+        items.push({
+          subjectCode: c.code,
+          title: c.title,
+          teacher: [c.teacher1, c.teacher2].filter(Boolean).join(" / "),
+          periodOrBlock: meta.name,
+          timeLabel: meta.label,
+          startMinutes: meta.startMinutes,
+          isSessional: false,
+        });
+      }
+    }
+  }
+
+  for (const s of state.sessionals || []) {
+    if (s.dayOfWeek === dayName && LAB_BLOCKS[s.labBlock] && doesSessionalRunOnDate(s, dateObj, semCfg)) {
+      const meta = LAB_BLOCKS[s.labBlock];
+      items.push({
+        subjectCode: s.code,
+        title: `${s.title} (${s.repeatType})`,
+        teacher: [s.teacher1, s.teacher2].filter(Boolean).join(" / "),
+        periodOrBlock: meta.name,
+        timeLabel: meta.label,
+        startMinutes: meta.startMinutes,
+        isSessional: true,
+      });
+    }
+  }
+
+  items.sort((a, b) => a.startMinutes - b.startMinutes);
+  return items;
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY) || "dark";
+  document.documentElement.setAttribute("data-theme", saved);
+  const btn = document.getElementById("theme-toggle-btn");
+  btn.textContent = saved === "dark" ? "☀" : "🌙";
+  btn.addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme");
+    const next = current === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem(THEME_KEY, next);
+    btn.textContent = next === "dark" ? "☀" : "🌙";
+  });
+}
+
+function renderWeekDropdown() {
+  const activeWeek = getCurrentActiveWeek(state.semesterConfig);
+  if (!selectedWeek || selectedWeek < 1 || selectedWeek > activeWeek) {
+    selectedWeek = activeWeek;
+  }
+
+  document.getElementById("week-btn-label").textContent =
+    selectedWeek === activeWeek ? `Week ${selectedWeek} (Current)` : `Week ${selectedWeek}`;
+
+  const menu = document.getElementById("week-menu");
+  const options = [];
+  for (let w = 1; w <= activeWeek; w++) {
+    const start = getWeekStartDate(w, state.semesterConfig);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    options.push(`
+      <button type="button" class="week-option ${w === selectedWeek ? "active" : ""}" data-week="${w}" role="option">
+        <span>Week ${w}${w === activeWeek ? " (Current)" : ""}</span>
+        <span class="week-option-dates">${formatShortDate(start)} – ${formatShortDate(end)}</span>
+      </button>
+    `);
+  }
+  menu.innerHTML = options.join("");
+  menu.querySelectorAll(".week-option").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedWeek = Number(btn.dataset.week);
+      menu.classList.add("hidden");
+      document.getElementById("week-toggle-btn").setAttribute("aria-expanded", "false");
+      renderAll();
+    });
+  });
+}
+
+function renderDayTabs() {
+  const container = document.getElementById("day-tabs");
+  container.innerHTML = DAYS.map(
+    (day) => `
+      <button type="button" class="day-tab ${day === selectedDay ? "active" : ""}" data-day="${day}" role="tab">
+        ${day.slice(0, 3)}
+      </button>
+    `
+  ).join("");
+  container.querySelectorAll(".day-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedDay = btn.dataset.day;
+      renderAll();
+    });
+  });
+}
+
+async function setAttendance(subjectCode, date, periodOrBlock, isSessional, nextStatus) {
+  const existing = (state.attendanceLogs || []).find(
+    (l) => l.subjectCode === subjectCode && l.date === date && l.periodOrBlock === periodOrBlock
+  );
+  const statusToSend = existing?.status === nextStatus ? "None" : nextStatus;
+  const res = await fetch("/api/attendance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subjectCode, date, periodOrBlock, isSessional, status: statusToSend }),
+  });
+  state = await res.json();
+  renderAll();
+}
+
+function renderAll() {
+  if (!state) return;
+  renderWeekDropdown();
+  renderDayTabs();
+
+  const dateObj = getDateForWeekAndDay(selectedWeek, selectedDay, state.semesterConfig);
+  const dateStr = formatDate(dateObj);
+  const routine = getRoutineForDay(selectedDay, dateObj);
+  const logs = state.attendanceLogs || [];
+
+  let present = 0;
+  let absent = 0;
+  let other = 0;
+  for (const item of routine) {
+    const log = logs.find(
+      (l) => l.subjectCode === item.subjectCode && l.date === dateStr && l.periodOrBlock === item.periodOrBlock
+    );
+    if (log?.status === "Present") present++;
+    else if (log?.status === "Absent") absent++;
+    else other++;
+  }
+
+  const dueTasks = (state.tasks || []).filter((t) => t.dueDate === dateStr);
+  const dueCts = (state.ctRoutine || []).filter((ct) => ct.date === dateStr);
+
+  document.getElementById("routine-page-sub").textContent = `Week ${selectedWeek} · ${selectedDay}, ${dateStr}`;
+  document.getElementById("day-total-slots").textContent = String(routine.length);
+  document.getElementById("day-week-badge").textContent = `W${selectedWeek} · ${selectedDay.slice(0, 3)}`;
+  document.getElementById("day-date-sub").textContent = dateStr;
+  document.getElementById("day-present-count").textContent = String(present);
+  document.getElementById("day-absent-count").textContent = String(absent);
+  document.getElementById("day-other-count").textContent = String(other);
+  document.getElementById("day-due-sub").textContent = `${dueTasks.length} task(s), ${dueCts.length} CT(s) on this date`;
+
+  // Timeline
+  const timeline = document.getElementById("timeline-list");
+  if (HOLIDAY_DAYS.has(selectedDay)) {
+    timeline.innerHTML = `<div class="empty-state">${escapeHtml(selectedDay)} is a weekly holiday (Thu–Fri).</div>`;
+  } else if (isInMidBreak(dateObj, state.semesterConfig)) {
+    timeline.innerHTML = `<div class="empty-state">Mid-Break week — no classes scheduled.</div>`;
+  } else if (routine.length === 0) {
+    timeline.innerHTML = `<div class="empty-state">No classes or labs scheduled for ${escapeHtml(selectedDay)}, ${dateStr}.</div>`;
+  } else {
+    let breakInserted = false;
+    const rows = [];
+    for (const item of routine) {
+      if (!breakInserted && item.startMinutes >= 10 * 60 + 50) {
+        rows.push(`<div class="timeline-break"><span>☕ Mid-Morning Break</span><span>10:30 AM – 10:50 AM</span></div>`);
+        breakInserted = true;
+      }
+      const log = logs.find(
+        (l) => l.subjectCode === item.subjectCode && l.date === dateStr && l.periodOrBlock === item.periodOrBlock
+      );
+      const status = log?.status || "";
+      const allowed = canLogSlot(dateStr, item.startMinutes);
+      const disabledAttr = allowed ? "" : 'disabled title="Cannot log future or unstarted class"';
+
+      rows.push(`
+        <div class="routine-item">
+          <div class="routine-left">
+            <span class="routine-time">${escapeHtml(item.periodOrBlock)}<br><small>${escapeHtml(item.timeLabel)}</small></span>
+            <div>
+              <div class="routine-title">${escapeHtml(item.subjectCode)} — ${escapeHtml(item.title)}</div>
+              <div class="routine-meta">${escapeHtml(item.teacher || "Instructor TBA")}${item.isSessional ? " · Sessional" : ""}</div>
+            </div>
+          </div>
+          <div class="routine-actions">
+            <button type="button" ${disabledAttr} class="pill-btn ${status === "Present" ? "active-present" : ""}"
+              data-code="${escapeHtml(item.subjectCode)}" data-slot="${escapeHtml(item.periodOrBlock)}"
+              data-sessional="${item.isSessional}" data-action="Present">Present</button>
+            <button type="button" ${disabledAttr} class="pill-btn ${status === "Absent" ? "active-absent" : ""}"
+              data-code="${escapeHtml(item.subjectCode)}" data-slot="${escapeHtml(item.periodOrBlock)}"
+              data-sessional="${item.isSessional}" data-action="Absent">Absent</button>
+            <button type="button" ${disabledAttr} class="pill-btn ${status === "Cancelled" ? "active-cancelled" : ""}"
+              data-code="${escapeHtml(item.subjectCode)}" data-slot="${escapeHtml(item.periodOrBlock)}"
+              data-sessional="${item.isSessional}" data-action="Cancelled">Cancelled</button>
+          </div>
+        </div>
+      `);
+    }
+    timeline.innerHTML = rows.join("");
+    timeline.querySelectorAll(".pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setAttendance(btn.dataset.code, dateStr, btn.dataset.slot, btn.dataset.sessional === "true", btn.dataset.action);
+      });
+    });
+  }
+
+  // Due on This Date
+  const eventsEl = document.getElementById("day-events-list");
+  const eventCards = [
+    ...dueCts.map(
+      (ct) => `
+      <div class="stack-item">
+        <div class="stack-top">
+          <div>
+            <div class="stack-title">CT: ${escapeHtml(ct.courseCode)} · T${ct.teacherIndex} CT${ct.ctNumber}</div>
+            <div class="stack-meta">${escapeHtml(ct.classPeriod)}${ct.syllabus ? ` · ${escapeHtml(ct.syllabus)}` : ""}</div>
+          </div>
+          <span class="badge ${ct.isCompleted ? "badge-good" : "badge-info"}">${ct.isCompleted ? "Done" : "CT"}</span>
+        </div>
+      </div>`
+    ),
+    ...dueTasks.map(
+      (t) => `
+      <div class="stack-item">
+        <div class="stack-top">
+          <div>
+            <div class="stack-title">${escapeHtml(t.title)}</div>
+            <div class="stack-meta">${escapeHtml(t.subjectCode)} · Task</div>
+          </div>
+          <span class="badge ${t.isCompleted ? "badge-good" : "badge-warn"}">${t.isCompleted ? "Completed" : "Pending"}</span>
+        </div>
+      </div>`
+    ),
+  ];
+  eventsEl.innerHTML = eventCards.length
+    ? eventCards.join("")
+    : `<div class="empty-state">No tasks or CTs due on ${dateStr}.</div>`;
+}
+
+function initControls() {
+  const weekToggleBtn = document.getElementById("week-toggle-btn");
+  const weekMenu = document.getElementById("week-menu");
+  const weekDropdown = document.getElementById("week-dropdown");
+  weekToggleBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = weekMenu.classList.toggle("hidden");
+    weekToggleBtn.setAttribute("aria-expanded", String(!isHidden));
+  });
+  document.addEventListener("click", (e) => {
+    if (!weekDropdown.contains(e.target)) {
+      weekMenu.classList.add("hidden");
+      weekToggleBtn.setAttribute("aria-expanded", "false");
+    }
+  });
+}
+
+async function boot() {
+  initTheme();
+  initControls();
+  const res = await fetch("/api/state");
+  state = await res.json();
+  renderAll();
+}
+
+boot();

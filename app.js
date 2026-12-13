@@ -304,6 +304,10 @@ function renderSummary() {
   document.getElementById("today-next-sub").textContent = HOLIDAY_DAYS.has(selectedDay)
     ? "Weekly holiday (Thu–Fri)"
     : `${dateStr} · ${routine.length} scheduled`;
+  const routineLink = document.getElementById("routine-card-link");
+  if (routineLink) {
+    routineLink.href = `/routine.html?week=${selectedWeek}&day=${encodeURIComponent(selectedDay)}`;
+  }
 
   // Tasks
   const tasks = state.tasks || [];
