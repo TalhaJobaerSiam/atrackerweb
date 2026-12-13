@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATRACKER Analytics — Attendance Performance</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">AT</div>
+        <div>
+          <h1>Attendance Analytics</h1>
+          <p id="analytics-subtitle" class="subtitle">Visual performance breakdown from ATRACKER</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+        <button id="theme-toggle-btn" class="btn btn-icon" type="button" aria-label="Toggle theme" title="Toggle light/dark theme">
+          ☀
+        </button>
+      </div>
+    </header>
+
+    <!-- KPI Strip -->
+    <section class="stats-grid" aria-label="Analytics highlights">
+      <article class="stat-card">
+        <span class="stat-label">Overall Rate</span>
+        <div class="stat-value-row">
+          <strong id="kpi-overall-pct">0%</strong>
+          <span id="kpi-overall-badge" class="badge badge-neutral">--</span>
+        </div>
+        <p id="kpi-overall-sub" class="stat-sub">0 / 0 active classes</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Best Subject</span>
+        <div class="stat-value-row">
+          <strong id="kpi-best-pct">--</strong>
+          <span id="kpi-best-code" class="badge badge-good">--</span>
+        </div>
+        <p id="kpi-best-sub" class="stat-sub">--</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Needs Attention</span>
+        <div class="stat-value-row">
+          <strong id="kpi-low-pct">--</strong>
+          <span id="kpi-low-code" class="badge badge-warn">--</span>
+        </div>
+        <p id="kpi-low-sub" class="stat-sub">--</p>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Active Weeks</span>
+        <div class="stat-value-row">
+          <strong id="kpi-weeks">0</strong>
+          <span class="badge badge-info">14-wk cycle</span>
+        </div>
+        <p id="kpi-cancelled-sub" class="stat-sub">0 cancelled classes</p>
+      </article>
+    </section>
+
+    <!-- Charts Grid -->
+    <main class="analytics-grid">
+      <!-- Weekly Trend Line/Area Chart -->
+      <section class="panel chart-span-2">
+        <div class="panel-header">
+          <div>
+            <h2>Weekly Attendance Trend</h2>
+            <p class="panel-desc">Percentage of active classes attended per academic week (dashed line = 75% target).</p>
+          </div>
+          <span id="trend-pill" class="badge badge-info">Week 1 – Current</span>
+        </div>
+        <div id="weekly-chart-wrap" class="chart-wrap"></div>
+      </section>
+
+      <!-- Donut Breakdown -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Attendance Distribution</h2>
+            <p class="panel-desc">Present vs. Absent vs. Cancelled logs.</p>
+          </div>
+        </div>
+        <div id="donut-wrap" class="donut-layout"></div>
+      </section>
+
+      <!-- Subject Comparison Bars -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Subject Comparison</h2>
+            <p class="panel-desc">Vertical marker shows each subject's target %.</p>
+          </div>
+        </div>
+        <div id="subject-bars" class="bar-chart-list"></div>
+      </section>
+
+      <!-- Day of Week Pattern -->
+      <section class="panel chart-span-2">
+        <div class="panel-header">
+          <div>
+            <h2>Day-of-Week Pattern (Sat–Wed)</h2>
+            <p class="panel-desc">See which days of your academic week have the strongest or weakest attendance.</p>
+          </div>
+        </div>
+        <div id="day-heatmap" class="heatmap-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="analytics.js"></script>
+</body>
+</html>
